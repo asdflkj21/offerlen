@@ -1,21 +1,81 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   BrainCircuit, Calculator, TrendingUp, Wallet, Clock, 
   MapPin, Building2, AlertTriangle, CheckCircle2, 
-  ArrowRight, RotateCcw, Search, Home, 
-  Zap, Shield, Users, Lock, Landmark, 
-  PiggyBank, Key, Target, Gauge, HeartPulse
+  ArrowRight, RotateCcw, Search, Home, Plus, X,
+  Zap, Shield, Users, Lock, Landmark, Trophy,
+  PiggyBank, Key, Target, Gauge, HeartPulse, MoreHorizontal,
+  Briefcase, Scale, Swords, Sparkles, Bot, RefreshCw, Settings,
+  Table, List, Type, PieChart as PieIcon, BarChart3
 } from 'lucide-react';
 import { 
   Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, 
-  ResponsiveContainer, BarChart, Bar, XAxis, Tooltip, Cell 
+  ResponsiveContainer, BarChart, Bar, XAxis, Tooltip, Cell, YAxis, ReferenceLine, LabelList, 
+  LineChart, Line, PieChart, Pie, Legend
 } from 'recharts';
+
+// ==========================================
+// 0. 内置工具组件 (Utils)
+// ==========================================
+
+// 简易 Markdown 渲染器
+const SimpleMarkdown = ({ content }) => {
+  if (!content) return null;
+  const lines = content.split('\n');
+  const renderedLines = [];
+  let inTable = false;
+  let tableHeader = [];
+  let tableRows = [];
+
+  const processText = (text) => {
+    const boldRegex = /\*\*(.*?)\*\*/g;
+    const parts = text.split(boldRegex);
+    return parts.map((part, i) => i % 2 === 1 ? <strong key={`bold-${i}`} className="text-indigo-300 font-bold">{part}</strong> : part);
+  };
+
+  const renderTable = (keyIndex) => {
+    if (tableHeader.length === 0) return null;
+    return (
+      <div key={`table-${keyIndex}`} className="my-4 overflow-x-auto border border-slate-600 rounded-lg">
+        <table className="w-full text-left text-sm text-slate-300">
+          <thead className="bg-slate-700/50 text-indigo-200 uppercase font-bold">
+            <tr>{tableHeader.map((h, i) => <th key={`th-${i}`} className="px-4 py-3 border-b border-slate-600">{processText(h.trim())}</th>)}</tr>
+          </thead>
+          <tbody className="divide-y divide-slate-700">
+            {tableRows.map((row, i) => (
+              <tr key={`tr-${i}`} className="hover:bg-slate-700/30 transition-colors">
+                {row.map((c, j) => <td key={`td-${i}-${j}`} className="px-4 py-2 border-r border-slate-700/50 last:border-0">{processText(c.trim())}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  };
+
+  lines.forEach((line, index) => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('|')) {
+      if (!inTable) { inTable = true; tableHeader = []; tableRows = []; }
+      const cols = trimmed.split('|').filter(c => c.trim() !== '');
+      if (trimmed.includes('---')) { } else if (tableHeader.length === 0) { tableHeader = cols; } else { tableRows.push(cols); }
+      return;
+    } else if (inTable) { inTable = false; renderedLines.push(renderTable(index)); tableHeader = []; tableRows = []; }
+
+    if (trimmed.startsWith('### ')) { renderedLines.push(<h3 key={`h3-${index}`} className="text-lg font-bold text-indigo-300 mt-4 mb-2 flex items-center gap-2"><Sparkles size={16}/> {processText(trimmed.slice(4))}</h3>); } 
+    else if (trimmed.startsWith('## ')) { renderedLines.push(<h2 key={`h2-${index}`} className="text-xl font-bold text-white mt-6 mb-3 border-b border-white/10 pb-1">{processText(trimmed.slice(3))}</h2>); } 
+    else if (trimmed.startsWith('- ')) { renderedLines.push(<li key={`li-${index}`} className="ml-4 list-disc text-slate-300 mb-1 pl-1">{processText(trimmed.slice(2))}</li>); } 
+    else if (trimmed.match(/^\d+\. /)) { renderedLines.push(<div key={`ol-${index}`} className="ml-1 mb-2 font-bold text-indigo-200">{processText(trimmed)}</div>); }
+    else if (trimmed.length > 0) { renderedLines.push(<p key={`p-${index}`} className="mb-2 text-slate-300 leading-relaxed">{processText(trimmed)}</p>); }
+  });
+  if (inTable) renderedLines.push(renderTable('last'));
+  return <div>{renderedLines}</div>;
+};
 
 // ==========================================
 // 1. 静态数据库 (Data & Config)
 // ==========================================
 
-// 城市数据：房价、户口价值、生活成本系数
 const CITY_META = {
   'bj': { label: '北京', price: 65000, hukouVal: 80, costIndex: 1.0, strict: true, desc: '首付压力极大，户口价值千金' },
   'sh': { label: '上海', price: 62000, hukouVal: 70, costIndex: 1.0, strict: true, desc: '积分落户，精致但昂贵' },
@@ -26,7 +86,6 @@ const CITY_META = {
   'other': { label: '其他二线', price: 12000, hukouVal: 5, costIndex: 0.5, strict: false, desc: '降维打击，生活轻松' },
 };
 
-// 技能类型：影响后路指数
 const SKILL_TYPES = [
   { id: 'universal_hard', label: '通用硬技能 (代码/财务/法务)', transfer: 0.9, risk: 0.1, desc: '硬通货，跳槽随意' },
   { id: 'universal_soft', label: '通用软技能 (销售/运营/PM)', transfer: 0.7, risk: 0.3, desc: '依赖平台光环' },
@@ -34,315 +93,422 @@ const SKILL_TYPES = [
   { id: 'soe_resource', label: '体制内运作 (公文/协调)', transfer: 0.2, risk: 0.9, desc: '体系内无敌，出圈为零' },
 ];
 
-// 公积金基数类型
 const HOUSING_FUND_BASES = [
   { id: 'full', label: '按实际月薪全额交', factor: 1.0 },
-  { id: 'min', label: '按城市最低基数交', factor: 0.3 }, // 估算
-  { id: 'cap', label: '按城市封顶基数交', factor: 1.0, isCap: true }, // 逻辑中处理封顶
+  { id: 'min', label: '按城市最低基数交', factor: 0.3 }, 
+  { id: 'cap', label: '按城市封顶基数交', factor: 1.0, isCap: true },
 ];
 
-// 毒药测试题库 (8道)
+const STOCK_TYPES = [
+  { id: 'none', label: '无股票/期权', factor: 0 },
+  { id: 'listed', label: '已上市 (流动性高)', factor: 0.9 }, 
+  { id: 'unicorn', label: '独角兽 (有回购/上市预期)', factor: 0.5 }, 
+  { id: 'startup', label: '早期创业 (画饼)', factor: 0.1 }, 
+];
+
+const BIZ_STATUS = [
+  { id: 'core_growth', label: '核心-爆发期', stability: 1.1, growth: 1.2, desc: '晋升快，钱多，稍累' },
+  { id: 'core_stable', label: '核心-成熟期', stability: 1.2, growth: 1.0, desc: '养老，很难晋升' },
+  { id: 'edge_new', label: '边缘-新业务', stability: 0.7, growth: 1.1, desc: '试错性质，裁员高危' },
+  { id: 'edge_old', label: '边缘-维护期', stability: 0.8, growth: 0.6, desc: '也就是混口饭吃' },
+];
+
+// [FIXED] 毒药测试逻辑修正：全部改为“二选一”的正面选择题
+// 正分 = 看重/偏好 (Gain)
+// 负分 = 厌恶/敏感 (Pain)
 const POISON_QUESTIONS = [
   {
-    id: 1,
-    title: "通勤 vs 居住",
-    desc: "暴雨天的早晨，你更无法忍受哪种痛苦？",
+    id: 1, title: "通勤 vs 居住", desc: "如果必须二选一，你选择哪种生活？",
     options: [
-      { label: "地狱通勤", desc: "住得舒服，但每天往返3小时，挤到缺氧。", delta: { commute: -8, env: 3 } },
-      { label: "蜗居老破小", desc: "步行上班，但住在隔音差的10平米单间。", delta: { commute: 3, env: -8 } }
+      { label: "住豪宅，忍受长通勤", desc: "为了生活品质，我可以忍受每天往返3小时。", delta: { commute: 2, env: 8 } }, 
+      // 选这个：对通勤容忍度尚可(正分代表不厌恶/能忍)，极度看重居住环境(+8)
+      { label: "住蜗居，必须短通勤", desc: "为了多睡会儿，我宁愿住老破小。", delta: { commute: -8, env: -2 } }
+      // 选这个：极度厌恶长通勤(-8代表通勤是痛点)，对环境容忍度高(负分代表不在意)
     ]
   },
   {
-    id: 2,
-    title: "加班 vs 贫穷",
-    desc: "作为应届生，这两种开局你更怕哪个？",
+    id: 2, title: "搞钱 vs 养生", desc: "毕业前三年，你倾向于哪种策略？",
     options: [
-      { label: "996ICU", desc: "年包40w，但完全没生活，身体亮红灯。", delta: { wlb: -8, money: 5 } },
-      { label: "月光族", desc: "早9晚6，但扣完房租吃饭，剩不下钱。", delta: { wlb: 5, money: -8 } }
+      { label: "拿命换钱 (996)", desc: "年轻就该搞钱，身体以后再调理。", delta: { wlb: 3, money: 8 } },
+      // 选这个：对加班容忍度高(正分)，极度看重钱(+8)
+      { label: "穷且开心 (965)", desc: "绝不加班，哪怕工资刚够温饱。", delta: { wlb: -8, money: -2 } }
+      // 选这个：极度厌恶加班(-8)，对钱不敏感(负分)
     ]
   },
   {
-    id: 3,
-    title: "买房执念",
-    desc: "面对一线城市的高房价，你的心态是？",
+    id: 3, title: "买房执念", desc: "面对高房价，你的真实想法是？",
     options: [
-      { label: "必须上车", desc: "掏空六个钱包也要买房，否则没安全感。", delta: { house: 8, stability: 2 } },
-      { label: "租房至上", desc: "绝不当房奴，大不了以后回老家。", delta: { house: -8, stability: -2 } }
+      { label: "必须上车", desc: "没有自己的房子就没有安全感，掏空钱包也要买。", delta: { house: 8, stability: 3 } },
+      { label: "租房挺好", desc: "拒绝房奴生活，大不了以后回老家。", delta: { house: -8, stability: -2 } }
     ]
   },
   {
-    id: 4,
-    title: "人际关系",
-    desc: "哪种职场氛围会让你想离职？",
+    id: 4, title: "职场氛围", desc: "如果一定要选一个环境？",
     options: [
-      { label: "冷漠机器", desc: "大厂螺丝钉，一年都不知道同事名字。", delta: { culture: -3, efficiency: 5 } },
-      { label: "酒局江湖", desc: "体制内，办事靠关系，每周都要挡酒。", delta: { culture: -8, efficiency: -5 } }
+      { label: "冷漠的高效机器", desc: "大家互不认识，只谈工作，效率极高。", delta: { culture: 2, efficiency: 8 } },
+      { label: "温情的人情江湖", desc: "像家一样温暖，但经常需要应酬维系关系。", delta: { culture: -8, efficiency: -5 } }
     ]
   },
   {
-    id: 5,
-    title: "技能发展",
-    desc: "关于未来3年，你更焦虑的是？",
+    id: 5, title: "发展路径", desc: "你更希望未来三年变成什么样？",
     options: [
-      { label: "温水青蛙", desc: "稳定不裁员，但技能退化，离开这就废了。", delta: { growth: -8, stability: 5 } },
-      { label: "随时失业", desc: "学的东西很前沿，但公司随时可能倒闭。", delta: { growth: 5, stability: -8 } }
+      { label: "稳定的大螺丝钉", desc: "不用担心失业，虽然技能可能停滞。", delta: { growth: -5, stability: 8 } },
+      // 选这个：不在意成长(负分)，极度看重稳定(+8)
+      { label: "危险的弄潮儿", desc: "处于行业前沿，虽然公司随时可能挂。", delta: { growth: 8, stability: -5 } }
+      // 选这个：极度看重成长(+8)，不在意稳定/甚至偏好风险(负分)
     ]
   },
   {
-    id: 6,
-    title: "工作意义",
-    desc: "以下哪种工作内容让你更崩溃？",
+    id: 6, title: "工作内容", desc: "为了高薪，你能忍受哪种折磨？",
     options: [
-      { label: "机械重复", desc: "像流水线一样复制粘贴，毫无智力挑战。", delta: { meaning: -5, stress: -2 } },
-      { label: "时刻待命", desc: "虽然不坐班，但微信群24小时响个不停。", delta: { meaning: 2, stress: -8 } }
+      { label: "极度枯燥", desc: "机械重复毫无意义，但钱给够。", delta: { meaning: -5, money: 5 } },
+      { label: "随时待命", desc: "时刻紧绷没有下班，但钱给够。", delta: { stress: 5, money: 5, wlb: 2 } }
     ]
   },
   {
-    id: 7,
-    title: "扎根代价",
-    desc: "如果为了留在北京/上海，必须牺牲一样？",
+    id: 7, title: "留京/留沪抉择", desc: "为了户口，你愿意牺牲什么？",
     options: [
-      { label: "牺牲当下", desc: "拿户口，但前5年工资极低，过得苦。", delta: { hukou: 8, money: -3 } },
-      { label: "牺牲未来", desc: "拿高薪，但没户口，孩子上学难。", delta: { hukou: -8, money: 5 } }
-    ]
-  },
-  {
-    id: 8,
-    title: "领导风格",
-    desc: "两个烂领导，一定要选一个？",
-    options: [
-      { label: "暴躁PUA", desc: "能力强能学到东西，但经常骂人。", delta: { wlb: -2, growth: 3 } },
-      { label: "无能老好人", desc: "脾气好不找事，但扛不住事没资源。", delta: { wlb: 3, growth: -5 } }
+      { label: "牺牲当下收入", desc: "前五年穷一点没关系，只要能落户。", delta: { hukou: 8, money: -3 } },
+      { label: "去你的户口", desc: "我只要高薪，户口只有孩子上学才有用。", delta: { hukou: -8, money: 5 } }
     ]
   }
 ];
 
+const DEFAULT_OFFER = {
+  id: 1,
+  name: 'Offer A',
+  baseSalary: 15000, months: 14, fundRatio: 12, fundBaseType: 'full',
+  hasCanteen: true, mealSubsidy: 500,
+  year1Discount: 100, year2Discount: 100, 
+  stockVal: 0, stockType: 'none',
+  providesHousing: false, rentCost: 0, marketRent: 3500,
+  city: 'bj', hasHukou: false, familySupport: 50, targetHouseSize: 80,
+  workStart: 9.5, workEnd: 20.0, breakTime: 1.5, workDays: 5, commuteOneWay: 50,
+  companyType: 'internet', skillType: 'universal_hard', 
+  bizStatus: 'core_growth', performance: 'normal',
+};
+
 // ==========================================
-// 2. 主组件逻辑
+// 2. 核心分析逻辑 (Business Logic)
+// ==========================================
+
+const calculateRawStats = (facts, meta) => {
+  // 1. 收入计算
+  let fundBase = facts.baseSalary;
+  if (facts.fundBaseType === 'min') fundBase = 2500;
+  if (facts.fundBaseType === 'cap') fundBase = 32000;
+  if (facts.baseSalary < fundBase) fundBase = facts.baseSalary;
+
+  const monthlyFundUser = fundBase * (facts.fundRatio / 100);
+  const monthlyFundComp = monthlyFundUser; 
+  const monthlyFundTotal = monthlyFundUser + monthlyFundComp;
+  const annualFundTotal = monthlyFundTotal * 12;
+  
+  const monthlySocial = fundBase * 0.105; 
+  const taxBase = Math.max(0, facts.baseSalary - 5000 - monthlySocial - monthlyFundUser);
+  
+  let taxRate = 0.03;
+  if (taxBase > 3000) taxRate = 0.1;
+  if (taxBase > 12000) taxRate = 0.2;
+  if (taxBase > 25000) taxRate = 0.25;
+  const monthlyTax = taxBase * taxRate;
+
+  const monthlyNet = facts.baseSalary - monthlySocial - monthlyFundUser - monthlyTax + facts.mealSubsidy;
+  const realRent = facts.providesHousing ? 0 : facts.marketRent;
+  const monthlyDisposable = monthlyNet - realRent;
+
+  // 股票
+  const stockFactor = STOCK_TYPES.find(s => s.id === facts.stockType)?.factor || 0;
+  const annualStockReal = facts.stockVal * 10000 * stockFactor;
+
+  // 年包与结余 (标准稳态)
+  const canteenVal = facts.hasCanteen ? 800 * 12 : 0;
+  const annualTotalVal = (facts.baseSalary * facts.months) + annualFundTotal + canteenVal + (facts.mealSubsidy * 12) + annualStockReal;
+  
+  const annualBonusNet = (facts.baseSalary * (facts.months - 12)) * 0.9;
+  const annualLivingCost = 3000 * 12; 
+  
+  // 标准年结余 (稳态)
+  const annualSavingsStandard = (monthlyDisposable * 12) + annualBonusNet - annualLivingCost + annualFundTotal + annualStockReal;
+
+  // 前三年真实结余计算 (曲线分析)
+  const savingsY1 = Math.max(0, (annualSavingsStandard * (facts.year1Discount / 100)));
+  const savingsY2 = Math.max(0, (annualSavingsStandard * (facts.year2Discount / 100)));
+  const savingsY3 = Math.max(0, annualSavingsStandard);
+  const cumulative3YearSavings = savingsY1 + savingsY2 + savingsY3;
+
+  // 时间投入
+  const dailyWork = facts.workEnd - facts.workStart - facts.breakTime;
+  const dailyCommuteHours = facts.commuteOneWay * 2 / 60;
+  const weeklyTotalInvest = (dailyWork + dailyCommuteHours) * facts.workDays;
+  const annualTotalHours = weeklyTotalInvest * 50;
+  const realHourly = annualTotalVal / Math.max(1, annualTotalHours);
+
+  // 买房压力
+  const houseTotalPrice = meta.price * facts.targetHouseSize / 10000;
+  const downPaymentReq = houseTotalPrice * 0.35;
+  const downPaymentGap = Math.max(0, downPaymentReq - facts.familySupport);
+  const yearsToDownPayment = annualSavingsStandard > 0 ? (downPaymentGap / (annualSavingsStandard / 10000)) : 999;
+  const pppValue = monthlyDisposable / meta.costIndex;
+
+  // [FIXED] 预先计算饼图占比，修复 0% 问题
+  const rawComposition = [
+    { name: '月薪积攒', value: Math.max(0, (monthlyDisposable * 12) - annualLivingCost), color: '#3b82f6' },
+    { name: '公积金', value: annualFundTotal, color: '#10b981' },
+    { name: '年终奖', value: annualBonusNet, color: '#f59e0b' },
+    { name: '股票变现', value: annualStockReal, color: '#8b5cf6' },
+  ].filter(i => i.value > 0);
+
+  const totalCompositionValue = rawComposition.reduce((acc, curr) => acc + curr.value, 0);
+  
+  const annualComposition = rawComposition.map(item => ({
+    ...item,
+    rate: totalCompositionValue > 0 ? (item.value / totalCompositionValue) * 100 : 0
+  }));
+
+  // 构建详细图表数据
+  const chartData = {
+    monthlyFlow: [
+      { name: '税前', val: facts.baseSalary, type: 'pos', color: '#94a3b8', desc: '税前月薪' },
+      { name: '五险一金', val: -(monthlySocial + monthlyFundUser), type: 'neg', color: '#f43f5e', desc: `个人扣除: 社保${monthlySocial.toFixed(0)} + 公积金${monthlyFundUser.toFixed(0)}` },
+      { name: '个税', val: -monthlyTax, type: 'neg', color: '#f43f5e', desc: '个人所得税 (估)' },
+      { name: '餐补', val: facts.mealSubsidy, type: 'pos', color: '#10b981', desc: '饭补/车补' },
+      { name: '到手', val: monthlyNet, type: 'res', color: '#3b82f6', desc: '银行卡实际入账' },
+      { name: '房租', val: -realRent, type: 'neg', color: '#f59e0b', desc: '房租成本' },
+      { name: '可支配', val: monthlyDisposable, type: 'final', color: '#10b981', desc: '扣除房租后' }
+    ],
+    annualComposition,
+    details: {
+      monthlyFundComp, monthlyFundUser, monthlySocial, monthlyTax
+    }
+  };
+
+  return {
+    monthlyNet, monthlyDisposable, annualTotalVal, 
+    annualSavings: annualSavingsStandard, 
+    savingsCurve: { y1: savingsY1, y2: savingsY2, y3: savingsY3, cum3: cumulative3YearSavings },
+    weeklyTotalInvest, realHourly, yearsToDownPayment, pppValue,
+    houseTotalPrice, downPaymentReq, downPaymentGap,
+    annualStockReal,
+    chartData 
+  };
+};
+
+// ==========================================
+// 3. API Call Logic
+// ==========================================
+
+async function callOpenAIAPI(apiKey, profile, offers, analysis) {
+  const url = "https://openrouter.ai/api/v1/chat/completions";
+  
+  // [FIXED] 明确告诉 AI 数值的含义，避免 AI 困惑
+  const systemPrompt = `你是一位资深且毒舌的职业规划师。核心任务：对比多个 Offer，生成 Markdown 格式分析报告。
+  
+  【输入数据】
+  1. 用户厌恶画像 (Profile)：包含 commute(通勤), wlb(工作生活平衡), money(钱), stability(稳定) 等维度的厌恶/偏好分值。负分表示厌恶，正分表示偏好。
+  2. Offer 列表: 包含薪资、城市、业务状态(bizStatus)、期权(stock)等细节。
+  3. 量化分析 (Stats): 包含年结余、时薪、买房年限等算好的数据
+
+  【重要：用户画像数值解读】
+  用户的偏好是通过“毒药测试”生成的，数值含义如下：
+  1. **避坑型维度 (Commute, WLB, Stress)**：
+     - **负分** (e.g. -8)：代表用户**极度厌恶**该维度的负面情况（如极度讨厌加班、讨厌长通勤）。这是用户的**雷区**。
+     - **正分** (e.g. +5)：代表用户**可以忍受**该维度的负面情况（如为了钱可以接受加班）。
+  2. **获益型维度 (Money, Hukou, Stability, Growth)**：
+     - **正分** (e.g. +8)：代表用户**极度看重**该维度的收益（如必须有户口、必须高薪）。这是用户的**刚需**。
+     - **负分** (e.g. -5)：代表用户**不在意**该维度，或者为了其他目标可以牺牲该维度。
+
+  【分析要求】
+  1. **直击痛点**：首先检查 Offer 是否踩了用户的“厌恶红线”（比如用户极度厌恶加班，但 Offer 是大小周）。
+  2. **去伪存真**：不要只看总包数字。分析“期权画饼”、“试用期打折”、“边缘业务裁员风险”对实际收益的影响。
+  3. **维度对比**：不要用简单的“好/坏”。要说“Offer A 适合搞钱但要卖命，Offer B 适合养老但要忍受贫穷”。
+  4. **最终建议**：给出明确的排序建议，并说明理由。
+  5. **风格**：专业、客观、但可以说大实话（比如“虽然钱多，但这部门离裁员只差一个季度”）。
+
+  【输出要求】
+  1. **必须包含 Markdown 表格**：对比各 Offer 的核心优劣（如：总包、时薪、风险、3年到手）。
+  2. **关注前期回血**：重点分析“3年累计结余”。有些央企虽然稳，但前两年到手太少，对于急需用钱（如买房）的人是硬伤，请指出。
+  3. **毒舌点评**：不要说废话，直接点破“画饼”和“无效内卷”。
+  
+  格式示例：
+  ### ⚔️ 核心数据对比
+  | 维度 | Offer A | Offer B |
+  | --- | --- | --- |
+  | 3年累计到手 | 85w | 60w (前两年低薪) |
+  | ... | ... | ... |
+  
+  ### 💡 深度锐评
+  ...`;
+
+  const userPrompt = `用户画像: ${JSON.stringify(profile)}\nOffer 数据: ${JSON.stringify(offers)}\n量化统计: ${JSON.stringify(analysis)}\n请开始分析。`;
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model: "google/gemini-3-pro-preview",
+        messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
+        temperature: 0.5
+      })
+    });
+    if (!response.ok) {
+      const errData = await response.json();
+      throw new Error(errData.error?.message || 'API Error');
+    }
+    const data = await response.json();
+    return data.choices?.[0]?.message?.content || "AI 思考超时。";
+  } catch (error) {
+    console.error(error);
+    return `AI 服务不可用: ${error.message}`;
+  }
+}
+
+// ==========================================
+// 4. 主组件 (Main Component)
 // ==========================================
 
 const OfferLensUltimate = () => {
-  // 状态：阶段控制 'test' | 'profile' | 'input' | 'report'
   const [stage, setStage] = useState('test'); 
   const [qIndex, setQIndex] = useState(0);
-
-  // 状态：用户画像 (厌恶/偏好权重) - 初始为0，正负代表方向
   const [profile, setProfile] = useState({
-    commute: 0, env: 0, wlb: 0, money: 0, 
-    house: 0, stability: 0, culture: 0, efficiency: 0,
+    commute: 0, env: 0, wlb: 0, money: 0, house: 0, stability: 0, culture: 0, efficiency: 0,
     growth: 0, meaning: 0, stress: 0, hukou: 0
   });
+  const [offers, setOffers] = useState([{ ...DEFAULT_OFFER, id: 1 }]);
+  const [activeId, setActiveId] = useState(1);
+  const [aiReport, setAiReport] = useState("");
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [userApiKey, setUserApiKey] = useState(""); 
+  const reportRef = useRef(null);
 
-  // 状态：Offer 事实数据 (默认值)
-  const [facts, setFacts] = useState({
-    // --- Money ---
-    baseSalary: 15000, // 月薪
-    months: 14,        // 薪数
-    fundRatio: 12,     // 公积金比例
-    fundBaseType: 'full', // 基数类型
-    hasCanteen: true,  // 包吃
-    mealSubsidy: 500,  // 餐补
-    
-    // --- Housing ---
-    providesHousing: false,
-    rentCost: 3500, // 房租
-    
-    // --- Rooting (买房) ---
-    city: 'bj',
-    hasHukou: false,
-    familySupport: 50, // 父母支持(万)
-    targetHouseSize: 80, // 平米
-    
-    // --- Time ---
-    workStart: 9.5, 
-    workEnd: 20.0, 
-    breakTime: 1.5, 
-    workDays: 5,
-    commuteOneWay: 50, // 分钟
-
-    // --- Career ---
-    companyType: 'internet', // internet, soe, startup
-    skillType: 'universal_hard', 
-    isCore: true, // 核心部门
-    salaryExpect: 20 // 期望总包(万)
-  });
-
-  // 处理毒药测试选择
   const handlePoison = (delta) => {
     const newProfile = { ...profile };
     Object.keys(delta).forEach(k => newProfile[k] = (newProfile[k] || 0) + delta[k]);
     setProfile(newProfile);
-    
-    if (qIndex < POISON_QUESTIONS.length - 1) {
-      setQIndex(qIndex + 1);
-    } else {
-      setStage('profile');
-    }
+    if (qIndex < POISON_QUESTIONS.length - 1) setQIndex(qIndex + 1);
+    else setStage('profile');
   };
 
-  // 生成用户标签
-  const userTags = useMemo(() => {
-    const tags = [];
-    if (profile.commute <= -5) tags.push({t: "通勤过敏", c: "bg-red-100 text-red-800"});
-    if (profile.wlb <= -5) tags.push({t: "拒绝加班", c: "bg-orange-100 text-orange-800"});
-    if (profile.money <= -5) tags.push({t: "搞钱至上", c: "bg-green-100 text-green-800"});
-    if (profile.house >= 5) tags.push({t: "买房执念", c: "bg-blue-100 text-blue-800"});
-    if (profile.hukou >= 5) tags.push({t: "户口刚需", c: "bg-purple-100 text-purple-800"});
-    if (profile.growth <= -5) tags.push({t: "成长焦虑", c: "bg-indigo-100 text-indigo-800"});
-    if (profile.culture <= -5) tags.push({t: "社恐", c: "bg-slate-200 text-slate-800"});
-    return tags;
-  }, [profile]);
+  const updateOffer = (key, val) => {
+    setOffers(prev => prev.map(o => o.id === activeId ? { ...o, [key]: val } : o));
+    setAiReport(""); 
+  };
 
-  // ==========================================
-  // 3. 核心分析算法 (The Brain)
-  // ==========================================
-  const report = useMemo(() => {
-    const meta = CITY_META[facts.city];
-    const skillInfo = SKILL_TYPES.find(s => s.id === facts.skillType);
+  const addOffer = () => {
+    const newId = Math.max(...offers.map(o => o.id)) + 1;
+    setOffers([...offers, { ...DEFAULT_OFFER, id: newId, name: `Offer ${String.fromCharCode(64 + offers.length + 1)}` }]);
+    setActiveId(newId);
+    setAiReport("");
+  };
 
-    // --- A. 薪资与税务 (Income & Tax) ---
-    // 估算基数
-    let fundBase = facts.baseSalary;
-    if (facts.fundBaseType === 'min') fundBase = 2500;
-    if (facts.fundBaseType === 'cap') fundBase = 32000; // 简略封顶
-    if (facts.baseSalary < fundBase) fundBase = facts.baseSalary;
+  const removeOffer = (e, id) => {
+    e.stopPropagation();
+    if (offers.length === 1) return; 
+    const newOffers = offers.filter(o => o.id !== id);
+    setOffers(newOffers);
+    if (activeId === id) setActiveId(newOffers[0].id);
+    setAiReport("");
+  };
 
-    // 公积金 (双边)
-    const monthlyFundUser = fundBase * (facts.fundRatio / 100);
-    const monthlyFundTotal = monthlyFundUser * 2;
-    const annualFundTotal = monthlyFundTotal * 12;
+  const analysisResult = useMemo(() => {
+    const rawDataMap = offers.map(offer => {
+      const meta = CITY_META[offer.city];
+      const stats = calculateRawStats(offer, meta);
+      return { ...offer, stats, meta };
+    });
 
-    // 社保估算 (个人部分，约10.5%)
-    const monthlySocial = fundBase * 0.105;
+    const maxSavings3Y = Math.max(...rawDataMap.map(o => o.stats.savingsCurve.cum3));
+    const maxHourly = Math.max(...rawDataMap.map(o => o.stats.realHourly));
 
-    // 个税估算 (简化版: (Base - 5000 - 社保公积金) * 税率)
-    const taxBase = Math.max(0, facts.baseSalary - 5000 - monthlySocial - monthlyFundUser);
-    let taxRate = 0.03; // 简略分档
-    if (taxBase > 3000) taxRate = 0.1;
-    if (taxBase > 12000) taxRate = 0.2;
-    const monthlyTax = taxBase * taxRate;
+    const scoredOffers = rawDataMap.map(item => {
+      const { stats, meta } = item;
+      const skillInfo = SKILL_TYPES.find(s => s.id === item.skillType);
+      const bizInfo = BIZ_STATUS.find(b => b.id === item.bizStatus);
 
-    // 月到手 (Net Income)
-    const monthlyNet = facts.baseSalary - monthlySocial - monthlyFundUser - monthlyTax + facts.mealSubsidy;
+      const savingsRatio = stats.savingsCurve.cum3 / (maxSavings3Y || 1);
+      const scoreEcon = savingsRatio * 100;
+      const scoreROI = (stats.realHourly / (maxHourly || 1)) * 100;
+      const scoreChill = Math.max(0, 100 - (stats.weeklyTotalInvest - 35) * 4); 
+
+      let scoreHouse = 0;
+      if (stats.yearsToDownPayment <= 3) scoreHouse = 100;
+      else if (stats.yearsToDownPayment > 20) scoreHouse = 0;
+      else scoreHouse = 100 - (stats.yearsToDownPayment - 3) * 5;
+
+      let stabilityBase = 50;
+      if (item.companyType === 'soe') stabilityBase = 90;
+      if (item.companyType === 'internet') stabilityBase = 60;
+      if (item.companyType === 'startup') stabilityBase = 30;
+      stabilityBase *= bizInfo.stability; 
+      if (item.performance === 'strict') stabilityBase -= 15;
+      if (item.year1Discount < 80) stabilityBase -= 5;
+      const scoreStability = Math.min(100, Math.max(0, stabilityBase));
+
+      let growthBase = skillInfo.transfer * 100;
+      growthBase *= bizInfo.growth;
+      const scoreGrowth = Math.min(100, Math.max(0, growthBase));
+
+      let hukouBonus = 0;
+      if (item.hasHukou && meta.strict) {
+        const userDesireFactor = profile.hukou > 0 ? 1.5 : 0.2; 
+        hukouBonus = meta.hukouVal * userDesireFactor;
+      }
+
+      let penalty = 0;
+      const warnings = [];
+      // [FIXED] 更新判断逻辑：避坑型维度负分代表“厌恶”，所以触发警告
+      if (profile.commute < -4 && item.commuteOneWay > 50) { penalty += 15; warnings.push("触犯通勤底线"); }
+      if (profile.wlb < -4 && stats.weeklyTotalInvest > 55) { penalty += 20; warnings.push("触犯工时底线"); }
+      // 获益型维度正分代表“刚需”，所以缺失触发警告
+      if (profile.hukou > 4 && !item.hasHukou && meta.strict) { penalty += 25; warnings.push("无户口(硬伤)"); }
+      if (item.stockType === 'startup' && item.stockVal > 10) { warnings.push("期权画饼风险高"); }
+      if (item.bizStatus.includes('edge')) { warnings.push("边缘业务裁员风险"); }
+      if (item.year1Discount < 90) { warnings.push(`首年薪资仅${item.year1Discount}%`); }
+
+      let wEcon = 0.3, wChill = 0.2, wGrowth = 0.2, wStability = 0.15, wHouse = 0.15;
+      if (profile.money < -3) { wEcon += 0.1; wChill -= 0.05; wStability -= 0.05; }
+      if (profile.stability > 3) { wStability += 0.15; wGrowth -= 0.05; wEcon -= 0.1; }
+
+      const rawScore = (scoreEcon * wEcon) + (scoreChill * wChill) + (scoreGrowth * wGrowth) + (scoreStability * wStability) + (scoreHouse * wHouse);
+      const finalScore = Math.max(0, Math.min(100, rawScore + hukouBonus - penalty));
+
+      return {
+        ...item,
+        scores: { finalScore, scoreEcon, scoreChill, scoreGrowth, scoreStability, scoreHouse },
+        warnings
+      };
+    });
+
+    const sortedOffers = [...scoredOffers].sort((a, b) => b.scores.finalScore - a.scores.finalScore);
+    const activeResult = scoredOffers.find(o => o.id === activeId);
     
-    // 真实房租
-    const realRent = facts.providesHousing ? 0 : facts.marketRent;
+    return { all: scoredOffers, sorted: sortedOffers, active: activeResult, maxSavings3Y, maxHourly };
+  }, [offers, profile, activeId]);
 
-    // 月可支配 (Disposable)
-    const monthlyDisposable = monthlyNet - realRent;
+  const handleAIAnalysis = async () => {
+    if (!userApiKey) { alert("请输入您的 OpenAI API Key 以启用深度分析功能"); return; }
+    setIsAnalyzing(true);
+    const simplifiedOffers = analysisResult.sorted.map(o => ({
+      name: o.name,
+      city: CITY_META[o.city].label,
+      netSavings3Y: (o.stats.savingsCurve.cum3/10000).toFixed(1) + "万",
+      year1Ratio: o.year1Discount + "%",
+      hourly: o.stats.realHourly.toFixed(0),
+      hoursPerWeek: o.stats.weeklyTotalInvest.toFixed(1),
+      bizStatus: BIZ_STATUS.find(b=>b.id===o.bizStatus).label,
+      company: o.companyType,
+      hukou: o.hasHukou ? "有" : "无",
+      stockRisk: o.stockType,
+      scores: o.scores
+    }));
+    const result = await callOpenAIAPI(userApiKey, profile, simplifiedOffers, {});
+    setAiReport(result);
+    setIsAnalyzing(false);
+    setTimeout(() => { reportRef.current?.scrollIntoView({ behavior: 'smooth' }); }, 100);
+  };
 
-    // 年包总价值 (Pre-tax Total Package + Hidden Benefits)
-    const canteenVal = facts.hasCanteen ? 800 * 12 : 0;
-    const annualTotalVal = (facts.baseSalary * facts.months) + annualFundTotal + canteenVal + (facts.mealSubsidy * 12);
-    const annualTotalValWan = annualTotalVal / 10000;
-
-    // 年净结余 (Savings Potential)
-    // 假设每月生活费 3000
-    const annualLivingCost = 3000 * 12;
-    // 结余 = (月到手 - 房租) * 12 + 年终奖(预估税后) - 生活费 + 公积金(视为强制储蓄)
-    const annualBonusNet = (facts.baseSalary * (facts.months - 12)) * 0.9; // 简单扣税
-    const annualSavings = (monthlyDisposable * 12) + annualBonusNet - annualLivingCost + annualFundTotal;
-
-    // --- B. 时间与时薪 (Time & ROI) ---
-    const dailyWork = facts.workEnd - facts.workStart - facts.breakTime;
-    const dailyCommuteHours = facts.commuteOneWay * 2 / 60;
-    const dailyTotalInvest = dailyWork + dailyCommuteHours;
-    const weeklyTotalInvest = dailyTotalInvest * facts.workDays;
-    const annualTotalHours = weeklyTotalInvest * 50; // 50周
-
-    // 真实时薪 (Real Hourly Rate)
-    const realHourly = annualTotalVal / annualTotalHours;
-
-    // --- C. 扎根与买房 (Rooting) ---
-    const houseTotalPrice = meta.price * facts.targetHouseSize / 10000; // 万
-    const downPaymentReq = houseTotalPrice * 0.35; // 35%首付
-    const downPaymentGap = Math.max(0, downPaymentReq - facts.familySupport);
-    const yearsToDownPayment = annualSavings > 0 ? (downPaymentGap / (annualSavings / 10000)) : 999;
-
-    // 户口隐形加成
-    let hukouScore = 0;
-    if (facts.hasHukou && meta.strict) {
-        // 户口价值：根据用户执念加权
-        hukouScore = meta.hukouVal * (profile.hukou > 0 ? 1.5 : 0.8);
-    }
-
-    // --- D. 痛点检测 (Pain Points) ---
-    const warnings = [];
-    let scoreDeduction = 0;
-    
-    // 检测通勤
-    if (profile.commute < -4 && facts.commuteOneWay > 45) {
-      warnings.push("严重违背通勤偏好 (45min+)");
-      scoreDeduction += 15;
-    }
-    // 检测WLB
-    if (profile.wlb < -4 && weeklyTotalInvest > 55) {
-      warnings.push("严重违背工时偏好 (55h+)");
-      scoreDeduction += 20;
-    }
-    // 检测环境/房租
-    if (profile.env < -4 && !facts.providesHousing && monthlyDisposable < 4000) {
-      warnings.push("低薪且不包住，居住品质极差");
-      scoreDeduction += 15;
-    }
-    // 检测户口
-    if (profile.hukou > 4 && !facts.hasHukou && meta.strict) {
-      warnings.push("无户口，无法满足扎根执念");
-      scoreDeduction += 20;
-    }
-    // 检测技能风险
-    if (skillInfo.risk > 0.6 && facts.companyType !== 'soe') {
-      warnings.push("高风险专用技能，且非体制内");
-      scoreDeduction += 10;
-    }
-
-    // --- E. 综合打分 (Final Score) ---
-    // 1. 经济分 (0-100)
-    let scoreEcon = Math.min(100, (monthlyDisposable / 10000) * 100); // 月可支配1w满分
-    
-    // 2. 上车分 (0-100)
-    let scoreHouse = 0;
-    if (yearsToDownPayment <= 3) scoreHouse = 100;
-    else if (yearsToDownPayment > 15) scoreHouse = 0;
-    else scoreHouse = 100 - (yearsToDownPayment - 3) * 8;
-
-    // 3. 后路分 (0-100)
-    let scoreExit = skillInfo.transfer * 100;
-    if (facts.companyType === 'internet') scoreExit += 15;
-    if (facts.companyType === 'soe') scoreExit -= 10;
-
-    // 4. 加权汇总
-    let baseScore = (scoreEcon * 0.4 + scoreHouse * 0.3 + scoreExit * 0.3);
-    // 加上户口分
-    baseScore += (hukouScore / 2); // 户口价值换算成分数
-    
-    let finalScore = baseScore - scoreDeduction;
-    finalScore = Math.min(100, Math.max(0, finalScore));
-
-    return {
-      finalScore: finalScore.toFixed(0),
-      monthlyNet, monthlyDisposable, realHourly, annualTotalValWan,
-      houseTotalPrice, downPaymentReq, downPaymentGap, yearsToDownPayment,
-      annualSavingsWan: annualSavings / 10000,
-      warnings,
-      scoreDetails: { scoreEcon, scoreHouse, scoreExit },
-      pppValue: monthlyDisposable / meta.costIndex, // 购买力平价
-      radarData: [
-        { subject: '净收入', A: scoreEcon, fullMark: 100 },
-        { subject: '上车力', A: scoreHouse, fullMark: 100 },
-        { subject: '后路', A: scoreExit, fullMark: 100 },
-        { subject: '户口', A: facts.hasHukou ? 100 : 20, fullMark: 100 },
-        { subject: 'WLB', A: Math.max(0, 100 - (weeklyTotalInvest - 40)*2), fullMark: 100 },
-        { subject: '稳定性', A: facts.companyType === 'soe' ? 95 : (facts.companyType === 'internet' ? 60 : 40), fullMark: 100 }
-      ]
-    };
-  }, [facts, profile]);
-
-  // ==========================================
-  // 4. 视图渲染 (Render Views)
-  // ==========================================
-
-  // VIEW 1: Poison Test
+  // Render Views
   if (stage === 'test') {
     const q = POISON_QUESTIONS[qIndex];
     return (
@@ -368,7 +534,6 @@ const OfferLensUltimate = () => {
     );
   }
 
-  // VIEW 2: Profile Review
   if (stage === 'profile') {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
@@ -377,284 +542,387 @@ const OfferLensUltimate = () => {
              <BrainCircuit size={40}/>
           </div>
           <h2 className="text-2xl font-bold text-slate-800 mb-2">画像构建完成</h2>
-          <p className="text-sm text-slate-500 mb-8">系统已识别出你的潜意识痛点</p>
-          
-          <div className="flex flex-wrap justify-center gap-2 mb-8">
-            {userTags.length > 0 ? userTags.map((tag, i) => (
-              <span key={i} className={`px-3 py-1 rounded-full text-xs font-bold ${tag.c}`}>{tag.t}</span>
-            )) : <span className="text-slate-400 text-sm">你的心态非常平衡，是个六边形战士。</span>}
+          <p className="text-sm text-slate-500 mb-8">系统已校准您的厌恶权重与风险偏好</p>
+          <div className="flex flex-wrap justify-center gap-2 mb-6">
+             {profile.commute < -3 && <span className="px-2 py-1 bg-rose-100 text-rose-700 rounded text-xs">厌恶通勤</span>}
+             {profile.wlb < -3 && <span className="px-2 py-1 bg-rose-100 text-rose-700 rounded text-xs">拒绝加班</span>}
+             {profile.hukou > 3 && <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-xs">户口执念</span>}
+             {profile.stability > 3 && <span className="px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-xs">追求稳定</span>}
           </div>
-          
           <button onClick={() => setStage('input')} className="w-full py-4 bg-slate-900 text-white rounded-xl font-bold hover:bg-slate-800 transition-colors flex items-center justify-center gap-2">
-            开始分析 Offer <ArrowRight size={18}/>
-          </button>
-          <button onClick={() => {setStage('test'); setQIndex(0); setProfile({});}} className="mt-4 text-xs text-slate-400 hover:text-slate-600 flex items-center justify-center gap-1">
-            <RotateCcw size={12}/> 重测
+            开始多维度 Offer 分析 <ArrowRight size={18}/>
           </button>
         </div>
       </div>
     );
   }
 
-  // VIEW 3: Main Interface (Input + Report)
+  const activeOffer = offers.find(o => o.id === activeId);
+  if (!analysisResult || !analysisResult.active || !activeOffer) return <div className="p-10">Loading...</div>;
+
+  const { active, sorted, maxSavings3Y, maxHourly } = analysisResult;
+  const stats = active.stats;
+  const chartData = stats.chartData;
+
+  // 自定义 Tooltip for BarChart
+  const CustomBarTooltip = ({ active, payload }) => {
+    if (active && payload && payload.length) {
+      const data = payload[0].payload;
+      return (
+        <div className="bg-slate-800 border border-slate-700 p-3 rounded shadow-lg text-xs text-white">
+          <p className="font-bold mb-1">{data.name}</p>
+          <p className="text-emerald-400 text-lg font-mono">{Math.abs(data.val).toFixed(0)}</p>
+          {data.desc && <p className="text-slate-400 mt-1">{data.desc}</p>}
+        </div>
+      );
+    }
+    return null;
+  };
+
+  // [FIXED] 自定义 Tooltip for PieChart: 使用手动计算的 rate 属性
+  const CustomPieTooltip = ({ active, payload }) => {
+    if (active && payload && payload.length) {
+      const data = payload[0].payload; // 获取原始数据对象
+      return (
+        <div className="bg-slate-800 border border-slate-700 p-2 rounded shadow-lg text-xs text-white">
+          <p>{data.name}: <span className="font-mono font-bold text-emerald-400">{data.value.toFixed(0)}</span></p>
+          <p className="text-slate-400">占比: {data.rate.toFixed(1)}%</p>
+        </div>
+      );
+    }
+    return null;
+  };
+
   return (
-    <div className="min-h-screen bg-slate-100 p-4 md:p-6 font-sans text-slate-800 flex justify-center">
-      <div className="max-w-7xl w-full bg-white rounded-[2.5rem] shadow-2xl border border-slate-200 overflow-hidden flex flex-col lg:flex-row min-h-[900px]">
+    <div className="min-h-screen bg-slate-100 p-2 md:p-6 font-sans text-slate-800 flex justify-center">
+      <div className="max-w-[1600px] w-full bg-white rounded-[2rem] shadow-2xl border border-slate-200 overflow-hidden flex flex-col lg:flex-row min-h-[900px]">
         
-        {/* --- LEFT COLUMN: 事实录入 (40%) --- */}
-        <div className="lg:w-[40%] bg-slate-50 border-r border-slate-200 p-8 overflow-y-auto custom-scrollbar">
-          <div className="flex items-center justify-between mb-8">
-            <h2 className="text-xl font-black text-slate-800 flex items-center gap-2">
-              <Calculator className="text-blue-600"/> 详情还原
-            </h2>
-            <span className="text-[10px] font-bold bg-blue-100 text-blue-700 px-2 py-1 rounded">OFFERLENS ULTIMATE</span>
+        {/* LEFT COLUMN */}
+        <div className="lg:w-[40%] bg-slate-50 border-r border-slate-200 flex flex-col">
+          {/* Header */}
+          <div className="p-6 bg-white border-b border-slate-200 shadow-sm z-10">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-black text-slate-800 flex items-center gap-2">
+                <Calculator className="text-blue-600"/> Offer 实验室
+              </h2>
+              <div className="flex gap-2">
+                <button onClick={()=>{setStage('test'); setQIndex(0);}} className="text-xs bg-slate-200 text-slate-600 px-3 py-1.5 rounded-lg flex items-center gap-1 hover:bg-slate-300 transition">
+                  <RotateCcw size={14}/> 重测画像
+                </button>
+                <button onClick={addOffer} className="text-xs bg-slate-900 text-white px-3 py-1.5 rounded-lg flex items-center gap-1 hover:bg-slate-700 transition">
+                  <Plus size={14}/> 新增对比
+                </button>
+              </div>
+            </div>
+            <div className="flex gap-2 overflow-x-auto pb-2 custom-scrollbar">
+              {offers.map(o => (
+                <div key={o.id} onClick={() => setActiveId(o.id)}
+                  className={`relative cursor-pointer shrink-0 px-4 py-2 rounded-lg text-sm font-bold border transition-all flex items-center gap-2 select-none
+                  ${activeId === o.id ? 'bg-blue-600 text-white border-blue-600 shadow-md' : 'bg-white text-slate-600 border-slate-200 hover:border-blue-300'}`}>
+                  {o.name}
+                  <div onClick={(e)=>removeOffer(e, o.id)} className={`p-0.5 rounded-full hover:bg-white/20 ${offers.length===1?'hidden':''}`}>
+                    <X size={12}/>
+                  </div>
+                  {analysisResult.sorted[0].id === o.id && <div className="absolute -top-2 -right-1 text-lg">👑</div>}
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="space-y-8">
-            
-            {/* 1. 坐标与扎根 */}
+          <div className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-6">
+            {/* Inputs */}
+            <section className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+               <label className="text-xs text-slate-500 block mb-1">Offer 别名</label>
+               <input type="text" className="w-full font-bold border-b p-1 focus:border-blue-500 outline-none" 
+                  value={activeOffer.name} onChange={e=>updateOffer('name', e.target.value)} placeholder="如: 字节跳动-后端"/>
+            </section>
+
             <section className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm group hover:border-blue-300 transition-colors">
               <h3 className="text-xs font-bold text-slate-400 uppercase mb-4 flex items-center gap-2"><MapPin size={14}/> 坐标与扎根</h3>
               <div className="space-y-4">
                 <div>
                   <label className="text-xs text-slate-500 block mb-1">目标城市</label>
                   <select className="w-full p-2.5 bg-slate-50 rounded-lg font-bold text-sm border border-slate-200 outline-none"
-                     value={facts.city} onChange={e=>setFacts({...facts, city:e.target.value})}>
-                     {Object.entries(CITY_META).map(([k,v]) => <option key={k} value={k}>{v.label}</option>)}
+                      value={activeOffer.city} onChange={e=>updateOffer('city', e.target.value)}>
+                      {Object.entries(CITY_META).map(([k,v]) => <option key={k} value={k}>{v.label}</option>)}
                   </select>
                   <div className="mt-2 text-[10px] text-slate-400 bg-slate-50 p-2 rounded">
-                     {CITY_META[facts.city].desc}
+                      {CITY_META[activeOffer.city]?.desc}
                   </div>
                 </div>
-                
                 <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
                    <span className="text-sm font-bold text-slate-700">Offer 解决户口?</span>
-                   <input type="checkbox" className="w-5 h-5 accent-blue-600" checked={facts.hasHukou} onChange={e=>setFacts({...facts, hasHukou:e.target.checked})}/>
-                </div>
-
-                {/* 买房参数 */}
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-3">
-                   <div className="flex justify-between text-xs text-slate-500">
-                      <span>父母首付支持</span>
-                      <span className="font-bold text-slate-800">{facts.familySupport} 万</span>
-                   </div>
-                   <input type="range" min="0" max="500" step="10" className="w-full h-1.5 bg-slate-200 rounded-full accent-slate-800" value={facts.familySupport} onChange={e=>setFacts({...facts, familySupport:Number(e.target.value)})}/>
-                   
-                   <div className="flex items-center gap-2">
-                      <span className="text-xs text-slate-500">目标面积(㎡):</span>
-                      <input type="number" className="w-16 border-b bg-transparent text-center text-sm font-bold" value={facts.targetHouseSize} onChange={e=>setFacts({...facts, targetHouseSize:Number(e.target.value)})}/>
-                   </div>
+                   <input type="checkbox" className="w-5 h-5 accent-blue-600" checked={activeOffer.hasHukou} onChange={e=>updateOffer('hasHukou', e.target.checked)}/>
                 </div>
               </div>
             </section>
 
-            {/* 2. 薪资与福利 */}
             <section className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm group hover:border-green-300 transition-colors">
-              <h3 className="text-xs font-bold text-slate-400 uppercase mb-4 flex items-center gap-2"><Wallet size={14}/> 钱袋子</h3>
+              <h3 className="text-xs font-bold text-slate-400 uppercase mb-4 flex items-center gap-2"><Wallet size={14}/> 钱袋子 (稳态)</h3>
               <div className="grid grid-cols-2 gap-4 mb-4">
-                <div><label className="text-xs text-slate-500 block mb-1">税前月薪</label><input type="number" className="w-full font-bold border-b p-1" value={facts.baseSalary} onChange={e=>setFacts({...facts, baseSalary:Number(e.target.value)})}/></div>
-                <div><label className="text-xs text-slate-500 block mb-1">年底薪数</label><input type="number" className="w-full font-bold border-b p-1" value={facts.months} onChange={e=>setFacts({...facts, months:Number(e.target.value)})}/></div>
+                <div><label className="text-xs text-slate-500 block mb-1">税前月薪</label><input type="number" className="w-full font-bold border-b p-1" value={activeOffer.baseSalary} onChange={e=>updateOffer('baseSalary', Number(e.target.value))}/></div>
+                <div><label className="text-xs text-slate-500 block mb-1">年底薪数</label><input type="number" className="w-full font-bold border-b p-1" value={activeOffer.months} onChange={e=>updateOffer('months', Number(e.target.value))}/></div>
               </div>
-              
               <div className="bg-green-50/50 p-3 rounded-xl border border-green-100 space-y-3 mb-4">
                  <div className="flex gap-3">
                     <div className="flex-1">
-                      <label className="text-xs text-green-700 block mb-1">公积金比例</label>
-                      <div className="flex items-center gap-1"><input type="number" className="w-full bg-white border rounded p-1 text-center text-sm font-bold" value={facts.fundRatio} onChange={e=>setFacts({...facts, fundRatio:Number(e.target.value)})}/>%</div>
+                      <label className="text-xs text-green-700 block mb-1">公积金 %</label>
+                      <input type="number" className="w-full bg-white border rounded p-1 text-center text-sm font-bold" value={activeOffer.fundRatio} onChange={e=>updateOffer('fundRatio', Number(e.target.value))}/>
                     </div>
                     <div className="flex-[2]">
-                      <label className="text-xs text-green-700 block mb-1">缴纳基数</label>
-                      <select className="w-full bg-white border rounded p-1 text-xs" value={facts.fundBaseType} onChange={e=>setFacts({...facts, fundBaseType:e.target.value})}>
+                      <label className="text-xs text-green-700 block mb-1">基数类型</label>
+                      <select className="w-full bg-white border rounded p-1 text-xs" value={activeOffer.fundBaseType} onChange={e=>updateOffer('fundBaseType', e.target.value)}>
                         {HOUSING_FUND_BASES.map(b=><option key={b.id} value={b.id}>{b.label}</option>)}
                       </select>
                     </div>
                  </div>
-                 <div className="flex justify-between items-center pt-2 border-t border-green-200">
-                    <label className="text-xs flex items-center gap-1 text-green-800"><input type="checkbox" checked={facts.hasCanteen} onChange={e=>setFacts({...facts, hasCanteen:e.target.checked})}/> 包三餐</label>
-                    <div className="text-xs flex items-center gap-1 text-green-800">餐补/月:<input type="number" className="w-12 border-b bg-transparent text-center" value={facts.mealSubsidy} onChange={e=>setFacts({...facts, mealSubsidy:Number(e.target.value)})}/></div>
+              </div>
+              <div className="border border-green-200 rounded-xl overflow-hidden mb-4">
+                 <div className="bg-green-100 px-3 py-2 text-xs font-bold text-green-800 flex items-center justify-between">
+                    <span>⏳ 前期薪资波动/试用期</span>
+                    <span className="text-[10px] bg-white/50 px-1 rounded text-green-700">影响3年累计结余</span>
+                 </div>
+                 <div className="p-3 bg-white grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs text-slate-500 block mb-1">第1年到手率 (%)</label>
+                      <input type="number" className="w-full font-bold border-b p-1 text-center text-rose-500" placeholder="100" value={activeOffer.year1Discount} onChange={e=>updateOffer('year1Discount', Number(e.target.value))}/>
+                    </div>
+                    <div>
+                      <label className="text-xs text-slate-500 block mb-1">第2年到手率 (%)</label>
+                      <input type="number" className="w-full font-bold border-b p-1 text-center text-orange-500" placeholder="100" value={activeOffer.year2Discount} onChange={e=>updateOffer('year2Discount', Number(e.target.value))}/>
+                    </div>
                  </div>
               </div>
-
               <div className="space-y-2">
                  <div className="flex justify-between items-center">
                     <label className="text-xs font-bold text-slate-600">提供宿舍/公寓?</label>
-                    <input type="checkbox" className="accent-blue-600" checked={facts.providesHousing} onChange={e=>setFacts({...facts, providesHousing:e.target.checked})}/>
+                    <input type="checkbox" className="accent-blue-600" checked={activeOffer.providesHousing} onChange={e=>updateOffer('providesHousing', e.target.checked)}/>
                  </div>
-                 <div className={facts.providesHousing ? 'opacity-40' : ''}>
+                 <div className={activeOffer.providesHousing ? 'opacity-40' : ''}>
                     <label className="text-xs text-slate-400 block mb-1">当地同等房租 (元)</label>
-                    <input type="number" disabled={facts.providesHousing} className="w-full font-bold border-b text-red-500" value={facts.marketRent} onChange={e=>setFacts({...facts, marketRent:Number(e.target.value)})}/>
+                    <input type="number" disabled={activeOffer.providesHousing} className="w-full font-bold border-b text-red-500" value={activeOffer.marketRent} onChange={e=>updateOffer('marketRent', Number(e.target.value))}/>
                  </div>
-              </div>
-            </section>
-
-            {/* 3. 工时与环境 */}
-            <section className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm group hover:border-orange-300 transition-colors">
-              <h3 className="text-xs font-bold text-slate-400 uppercase mb-4 flex items-center gap-2"><Clock size={14}/> 苦劳账</h3>
-              <div className="flex items-center gap-2 text-sm mb-4">
-                 <input type="number" step="0.5" className="w-12 border rounded text-center p-1" value={facts.workStart} onChange={e=>setFacts({...facts, workStart:Number(e.target.value)})}/>
-                 <span className="text-slate-300">~</span>
-                 <input type="number" step="0.5" className="w-12 border rounded text-center p-1" value={facts.workEnd} onChange={e=>setFacts({...facts, workEnd:Number(e.target.value)})}/>
-                 <span className="text-xs text-slate-400 ml-auto">午休</span>
-                 <input type="number" step="0.5" className="w-10 border rounded text-center p-1" value={facts.breakTime} onChange={e=>setFacts({...facts, breakTime:Number(e.target.value)})}/>h
-              </div>
-              <div>
-                 <div className="flex justify-between text-xs text-slate-500 mb-1"><span>单程通勤</span><span className="font-bold text-slate-800">{facts.commuteOneWay} min</span></div>
-                 <input type="range" max="120" className="w-full h-1 bg-slate-200 rounded accent-slate-600" value={facts.commuteOneWay} onChange={e=>setFacts({...facts, commuteOneWay:Number(e.target.value)})}/>
               </div>
             </section>
             
-            {/* 4. 后路 */}
+            <section className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm group hover:border-rose-300 transition-colors">
+              <h3 className="text-xs font-bold text-rose-500 uppercase mb-4 flex items-center gap-2"><Shield size={14}/> 业务与风险</h3>
+              <div className="space-y-4">
+                <div className="bg-rose-50 p-3 rounded-xl border border-rose-100">
+                  <div className="flex justify-between items-center mb-2">
+                    <label className="text-xs text-rose-700 font-bold">股票/期权 (万/年)</label>
+                    <input type="number" className="w-16 bg-white border rounded px-1 text-center text-sm" value={activeOffer.stockVal} onChange={e=>updateOffer('stockVal', Number(e.target.value))}/>
+                  </div>
+                  <select className="w-full bg-white border border-rose-200 rounded p-1.5 text-xs text-slate-600" value={activeOffer.stockType} onChange={e=>updateOffer('stockType', e.target.value)}>
+                    {STOCK_TYPES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}
+                  </select>
+                </div>
+                <div>
+                   <label className="text-xs text-slate-500 block mb-1">所属业务线状态</label>
+                   <select className="w-full p-2 bg-slate-50 rounded text-sm border border-slate-200" value={activeOffer.bizStatus} onChange={e=>updateOffer('bizStatus', e.target.value)}>
+                     {BIZ_STATUS.map(s=><option key={s.id} value={s.id}>{s.label} - {s.desc}</option>)}
+                   </select>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                   <div>
+                      <label className="text-xs text-slate-500 block mb-1">绩效压力</label>
+                      <select className="w-full p-2 bg-slate-50 rounded text-sm border border-slate-200" value={activeOffer.performance} onChange={e=>updateOffer('performance', e.target.value)}>
+                        <option value="normal">正常</option>
+                        <option value="strict">高压/末位淘汰</option>
+                      </select>
+                   </div>
+                </div>
+              </div>
+            </section>
+
+            <section className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm group hover:border-orange-300 transition-colors">
+              <h3 className="text-xs font-bold text-slate-400 uppercase mb-4 flex items-center gap-2"><Clock size={14}/> 苦劳账</h3>
+              <div className="flex items-center gap-2 text-sm mb-4">
+                 <input type="number" step="0.5" className="w-12 border rounded text-center p-1" value={activeOffer.workStart} onChange={e=>updateOffer('workStart', Number(e.target.value))}/>
+                 <span className="text-slate-300">~</span>
+                 <input type="number" step="0.5" className="w-12 border rounded text-center p-1" value={activeOffer.workEnd} onChange={e=>updateOffer('workEnd', Number(e.target.value))}/>
+                 <span className="text-xs text-slate-400 ml-auto">午休</span>
+                 <input type="number" step="0.5" className="w-10 border rounded text-center p-1" value={activeOffer.breakTime} onChange={e=>updateOffer('breakTime', Number(e.target.value))}/>h
+              </div>
+              <div className="flex justify-between text-xs text-slate-500 mb-1"><span>单程通勤</span><span className="font-bold text-slate-800">{activeOffer.commuteOneWay} min</span></div>
+              <input type="range" max="120" className="w-full h-1 bg-slate-200 rounded accent-slate-600" value={activeOffer.commuteOneWay} onChange={e=>updateOffer('commuteOneWay', Number(e.target.value))}/>
+              <div className="flex justify-between text-xs text-slate-500 mt-2"><span>周工作天数</span><input type="number" max="7" className="w-8 border-b text-center font-bold" value={activeOffer.workDays} onChange={e=>updateOffer('workDays', Number(e.target.value))}/></div>
+            </section>
+            
             <section className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm group hover:border-purple-300 transition-colors">
               <h3 className="text-xs font-bold text-slate-400 uppercase mb-4 flex items-center gap-2"><TrendingUp size={14}/> 赛道与后路</h3>
               <div className="grid grid-cols-1 gap-3">
-                 <select className="w-full p-2 bg-slate-50 rounded text-sm border border-slate-200" value={facts.companyType} onChange={e=>setFacts({...facts, companyType:e.target.value})}>
+                 <select className="w-full p-2 bg-slate-50 rounded text-sm border border-slate-200" value={activeOffer.companyType} onChange={e=>updateOffer('companyType', e.target.value)}>
                    <option value="internet">互联网大厂</option><option value="soe">国企/央企/事业单位</option><option value="startup">创业公司</option>
                  </select>
-                 <select className="w-full p-2 bg-slate-50 rounded text-sm border border-slate-200" value={facts.skillType} onChange={e=>setFacts({...facts, skillType:e.target.value})}>
+                 <select className="w-full p-2 bg-slate-50 rounded text-sm border border-slate-200" value={activeOffer.skillType} onChange={e=>updateOffer('skillType', e.target.value)}>
                    {SKILL_TYPES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}
                  </select>
-                 <label className="flex items-center gap-2 text-xs text-slate-600 mt-1">
-                   <input type="checkbox" checked={facts.isCore} onChange={e=>setFacts({...facts, isCore:e.target.checked})}/> 核心盈利部门
-                 </label>
               </div>
             </section>
           </div>
         </div>
 
-        {/* --- RIGHT COLUMN: 深度分析仪表盘 (60%) --- */}
+        {/* RIGHT COLUMN */}
         <div className="lg:w-[60%] bg-slate-900 text-white p-8 flex flex-col relative overflow-y-auto custom-scrollbar">
            
-           {/* 1. 顶部警报系统 (Pain Points) */}
+           {/* Top: Leaderboard */}
            <div className="mb-6">
-             {report.warnings.length > 0 ? (
-               <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-4 flex items-start gap-3">
-                 <AlertTriangle className="text-rose-400 shrink-0 mt-0.5" size={20}/>
-                 <div>
-                   <div className="text-sm font-bold text-rose-400 mb-1">痛点警报：此 Offer 触碰了你的底线</div>
-                   <ul className="list-disc list-inside text-xs text-rose-200/80 space-y-1">
-                     {report.warnings.map((w, i) => <li key={i}>{w}</li>)}
-                   </ul>
+              <h3 className="text-xs font-bold text-slate-400 uppercase mb-4 flex items-center gap-2"><Trophy size={14}/> 实时排行榜 (Risk Adjusted)</h3>
+              <div className="space-y-2">
+                {analysisResult.sorted.map((item, idx) => (
+                  <div key={item.id} className={`flex items-center justify-between p-3 rounded-xl border transition-all ${item.id === activeId ? 'bg-white/10 border-blue-500/50 scale-[1.02]' : 'bg-transparent border-white/5 opacity-60'}`}>
+                    <div className="flex items-center gap-3">
+                      <div className={`w-6 h-6 rounded flex items-center justify-center text-xs font-bold ${idx===0 ? 'bg-yellow-500 text-black' : 'bg-slate-700 text-slate-400'}`}>
+                        {idx+1}
+                      </div>
+                      <span className="font-bold text-sm">{item.name}</span>
+                      {idx===0 && <span className="text-[10px] bg-yellow-500/20 text-yellow-500 px-1.5 py-0.5 rounded">Winner</span>}
+                    </div>
+                    <div className="flex items-center gap-6">
+                      <div className="text-right">
+                         <div className="text-xs text-slate-400 flex items-center gap-1 justify-end">
+                            3年累计结余 <span className="text-emerald-400 font-bold">{ (item.stats.savingsCurve.cum3/10000).toFixed(0) }w</span>
+                         </div>
+                         {item.year1Discount < 100 && <div className="text-[10px] text-rose-400">首年{item.year1Discount}%薪资</div>}
+                      </div>
+                      <div className="flex flex-col items-end w-16">
+                        <div className={`text-xl font-black font-mono ${item.scores.finalScore > 90 ? 'text-emerald-400' : item.scores.finalScore > 75 ? 'text-blue-400' : 'text-slate-400'}`}>
+                          {item.scores.finalScore.toFixed(1)}
+                        </div>
+                        {item.warnings.length > 0 && <div className="text-[10px] text-rose-400">{item.warnings.length}个风险</div>}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+           </div>
+
+           {/* Charts */}
+           <div className="grid grid-cols-2 gap-6 mb-8">
+              {/* Chart 1: 月度缩水流向 */}
+              <div className="bg-white/5 p-4 rounded-xl border border-white/5">
+                 <h4 className="text-xs font-bold text-slate-400 uppercase mb-4 flex items-center gap-2"><BarChart3 size={14}/> 月薪缩水指南 (稳态)</h4>
+                 <div className="h-48"> 
+                   <ResponsiveContainer width="100%" height="100%">
+                     <BarChart data={chartData.monthlyFlow} margin={{top: 5, right: 5, bottom: 20, left: -20}}>
+                       <XAxis 
+                         dataKey="name" 
+                         tick={{fill:'#94a3b8', fontSize: 10}} 
+                         interval={0} 
+                         angle={-30} 
+                         textAnchor="end"
+                         height={60}
+                       />
+                       <YAxis hide />
+                       <Tooltip content={<CustomBarTooltip />} cursor={{fill: 'rgba(255,255,255,0.05)'}}/>
+                       <ReferenceLine y={0} stroke="#475569" />
+                       <Bar dataKey="val">
+                         {chartData.monthlyFlow.map((entry, index) => (
+                           <Cell key={`cell-${index}`} fill={entry.color} radius={[4, 4, 0, 0]} />
+                         ))}
+                       </Bar>
+                     </BarChart>
+                   </ResponsiveContainer>
                  </div>
-               </div>
-             ) : (
-               <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 flex items-center gap-3">
-                 <CheckCircle2 className="text-emerald-400" size={20}/>
-                 <div className="text-sm font-bold text-emerald-400">安全：未触碰你的核心厌恶点</div>
+                 <div className="flex justify-between text-[10px] text-slate-500 mt-2 px-2">
+                    <div>五险一金个人: {(chartData.details.monthlySocial + chartData.details.monthlyFundUser).toFixed(0)}</div>
+                    <div>公积金公司缴纳: {chartData.details.monthlyFundComp.toFixed(0)} (不含在左图)</div>
+                 </div>
+              </div>
+
+              {/* Chart 2: 年度结余构成 */}
+              <div className="bg-white/5 p-4 rounded-xl border border-white/5 flex flex-col">
+                 <h4 className="text-xs font-bold text-slate-400 uppercase mb-2 flex items-center gap-2"><PieIcon size={14}/> 真实年结余构成</h4>
+                 <div className="flex-1 flex items-center">
+                   <div className="h-32 w-32 shrink-0">
+                     <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie data={chartData.annualComposition} cx="50%" cy="50%" innerRadius={35} outerRadius={55} paddingAngle={5} dataKey="value">
+                            {chartData.annualComposition.map((entry, index) => (
+                              <Cell key={`cell-${index}`} fill={entry.color} stroke="none"/>
+                            ))}
+                          </Pie>
+                          <Tooltip content={<CustomPieTooltip />} />
+                        </PieChart>
+                     </ResponsiveContainer>
+                   </div>
+                   <div className="flex-1 ml-4 space-y-2">
+                      {chartData.annualComposition.map((item, i) => (
+                        <div key={i} className="flex items-center justify-between text-xs">
+                           <div className="flex items-center gap-1.5">
+                             <div className="w-2 h-2 rounded-full" style={{backgroundColor: item.color}}></div>
+                             <span className="text-slate-300">{item.name}</span>
+                           </div>
+                           <span className="font-mono text-white">{(item.value/10000).toFixed(1)}w</span>
+                        </div>
+                      ))}
+                      <div className="border-t border-white/10 pt-1 mt-1 flex justify-between text-xs font-bold">
+                         <span className="text-indigo-400">合计</span>
+                         <span className="text-emerald-400">{(stats.annualSavings/10000).toFixed(1)}w</span>
+                      </div>
+                   </div>
+                 </div>
+              </div>
+           </div>
+
+           {/* AI Section */}
+           <div className="mb-6" ref={reportRef}>
+             <div className="flex items-center gap-2 mb-2">
+               <input 
+                 type="password" 
+                 placeholder="输入 OpenAI API Key 以启用深度分析" 
+                 className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 focus:border-indigo-500 outline-none placeholder:text-slate-600"
+                 value={userApiKey}
+                 onChange={e => setUserApiKey(e.target.value)}
+               />
+             </div>
+             {!aiReport && !isAnalyzing && (
+               <button onClick={handleAIAnalysis} className="w-full py-4 bg-gradient-to-r from-indigo-600 to-purple-600 rounded-xl font-bold flex items-center justify-center gap-2 hover:opacity-90 transition-all shadow-lg group">
+                 <Sparkles className="group-hover:rotate-12 transition-transform" /> 召唤 AI 职业顾问进行深度复盘
+               </button>
+             )}
+             {isAnalyzing && <div className="w-full py-8 bg-white/5 rounded-xl border border-white/10 flex flex-col items-center justify-center text-slate-300 gap-3 animate-pulse"><Bot size={32} className="animate-bounce text-indigo-400"/><span className="text-sm">AI 正在深度对比数据...</span></div>}
+             {aiReport && (
+               <div className="bg-slate-800/50 border border-indigo-500/30 rounded-2xl p-6 relative">
+                 <div className="absolute top-4 right-4 text-indigo-400 opacity-20"><Bot size={48}/></div>
+                 <div className="flex items-center justify-between mb-4 border-b border-white/10 pb-2">
+                    <h3 className="font-bold text-indigo-400 flex items-center gap-2"><Sparkles size={16}/> 深度诊断报告</h3>
+                    <button onClick={handleAIAnalysis} className="text-xs text-slate-500 hover:text-white flex items-center gap-1"><RefreshCw size={12}/> 重新生成</button>
+                 </div>
+                 <div className="text-slate-300 text-sm leading-relaxed"><SimpleMarkdown content={aiReport} /></div>
                </div>
              )}
            </div>
 
-           {/* 2. 核心大分与结论 */}
-           <div className="flex items-center gap-8 mb-8 border-b border-white/10 pb-8">
-             <div className="relative w-40 h-40 flex items-center justify-center shrink-0">
-                <svg className="absolute inset-0 w-full h-full -rotate-90">
-                   <circle cx="80" cy="80" r="70" fill="transparent" stroke="#1e293b" strokeWidth="10"/>
-                   <circle cx="80" cy="80" r="70" fill="transparent" stroke={report.finalScore>80?"#10b981":report.finalScore>60?"#f59e0b":"#f43f5e"} strokeWidth="10"
-                     strokeDasharray={2*Math.PI*70} strokeDashoffset={2*Math.PI*70*(1-report.finalScore/100)} strokeLinecap="round"/>
-                </svg>
-                <div className="text-center">
-                  <div className="text-5xl font-black tracking-tighter">{report.finalScore}</div>
-                  <div className="text-[10px] text-slate-400 font-bold mt-1">综合推荐分</div>
-                </div>
-             </div>
-             <div className="flex-1">
-               <div className="text-2xl font-bold mb-2">
-                 {report.finalScore > 80 ? "🌟 梦中情司 (强烈推荐)" : report.finalScore > 60 ? "⚖️ 尚可一试 (作为保底)" : "💣 深坑预警 (建议放弃)"}
-               </div>
-               <div className="text-sm text-slate-400 leading-relaxed mb-3">
-                 {facts.hasHukou ? "户口价值极大地拉高了综合评分。" : ""}
-                 {report.yearsToDownPayment > 10 ? "上车压力极大，建议重新评估城市选择。" : "买房压力在可控范围内。"}
-                 {profile.wlb < 0 && report.realHourly < 50 ? " 且时薪极低，属于‘无效内卷’。" : ""}
-               </div>
-               <div className="flex gap-2">
-                 {report.yearsToDownPayment <= 5 && <span className="px-2 py-1 rounded bg-emerald-500/20 text-emerald-400 text-xs font-bold">🏠 轻松上车</span>}
-                 {report.scoreDetails.scoreExit > 80 && <span className="px-2 py-1 rounded bg-blue-500/20 text-blue-400 text-xs font-bold">🚀 绝佳跳板</span>}
-                 {report.monthlyDisposable > 10000 && <span className="px-2 py-1 rounded bg-amber-500/20 text-amber-400 text-xs font-bold">💰 现金奶牛</span>}
-               </div>
-             </div>
-           </div>
-
-           {/* 3. 核心指标卡片矩阵 */}
-           <div className="grid grid-cols-3 gap-4 mb-8">
-              <div className="bg-white/5 p-4 rounded-xl border border-white/5">
-                 <div className="flex items-center gap-2 text-xs text-slate-400 mb-2"><Wallet size={14}/> 月净到手 (去房租)</div>
-                 <div className="text-2xl font-bold text-emerald-400">¥ {report.monthlyDisposable.toFixed(0)}</div>
-                 <div className="text-[10px] text-slate-500 mt-1">当地购买力 ≈ {report.pppValue.toFixed(0)}</div>
-              </div>
-              <div className="bg-white/5 p-4 rounded-xl border border-white/5">
-                 <div className="flex items-center gap-2 text-xs text-slate-400 mb-2"><Gauge size={14}/> 真实时薪</div>
-                 <div className="text-2xl font-bold text-blue-400">¥ {report.realHourly.toFixed(0)}</div>
-                 <div className="text-[10px] text-slate-500 mt-1">含公积金/福利/通勤成本</div>
-              </div>
-              <div className="bg-white/5 p-4 rounded-xl border border-white/5">
-                 <div className="flex items-center gap-2 text-xs text-slate-400 mb-2"><PiggyBank size={14}/> 年净结余 (估)</div>
-                 <div className="text-2xl font-bold text-amber-400">{report.annualSavingsWan.toFixed(1)} <span className="text-sm">万</span></div>
-                 <div className="text-[10px] text-slate-500 mt-1">含双边公积金累积</div>
-              </div>
-           </div>
-
-           {/* 4. 上车进度条 (买房) */}
-           <div className="bg-white/5 p-6 rounded-xl border border-white/5 mb-8">
-              <div className="flex justify-between items-center mb-4">
-                 <div className="text-sm font-bold flex items-center gap-2"><Home size={16}/> {CITY_META[facts.city].label}上车进度 (首付{report.downPaymentReq.toFixed(0)}w)</div>
-                 <div className="text-xs text-slate-400">{facts.targetHouseSize}㎡ x {CITY_META[facts.city].price}</div>
-              </div>
-              
-              <div className="relative w-full h-8 bg-slate-800 rounded-full overflow-hidden mb-2 flex">
-                 {/* 父母支持 */}
-                 <div className="h-full bg-blue-600 flex items-center justify-center text-[10px] font-bold shadow-lg" style={{width: `${Math.min(100, facts.familySupport/report.downPaymentReq*100)}%`}}>
-                   {facts.familySupport > 0 && `父母 ${facts.familySupport}w`}
-                 </div>
-                 {/* 缺口 */}
-                 <div className="h-full bg-slate-700 flex-1 relative">
-                   <div className="absolute inset-0 flex items-center justify-center text-[10px] text-slate-500">
-                     缺口 {report.downPaymentGap.toFixed(0)}w
-                   </div>
-                 </div>
-              </div>
-              
-              <div className="flex items-start gap-3 mt-4 bg-black/20 p-3 rounded-lg">
-                 <Clock className="text-slate-500 shrink-0 mt-1" size={16}/>
-                 <div className="text-xs text-slate-300 leading-relaxed">
-                    按当前结余能力，填补首付缺口需要 <span className="text-white font-bold text-lg mx-1">{report.yearsToDownPayment > 50 ? "50+" : report.yearsToDownPayment.toFixed(1)}</span> 年。
-                    {report.yearsToDownPayment > 10 ? " (警告：纯靠工资上车难度极大，建议考虑户口价值或回二线发展)" : " (上车在望，加油！)"}
-                 </div>
-              </div>
-           </div>
-
-           {/* 5. 图表区域 */}
-           <div className="grid grid-cols-2 gap-4 h-48">
+           {/* Radar & Analysis */}
+           <div className="grid grid-cols-2 gap-4 h-56">
               <div className="bg-white/5 rounded-xl p-2 border border-white/5">
                  <ResponsiveContainer width="100%" height="100%">
-                    <RadarChart cx="50%" cy="50%" outerRadius="70%" data={report.radarData}>
+                    <RadarChart cx="50%" cy="50%" outerRadius="70%" data={[
+                      { subject: '经济', A: active.scores.scoreEcon },
+                      { subject: '轻松', A: active.scores.scoreChill },
+                      { subject: '成长', A: active.scores.scoreGrowth },
+                      { subject: '稳定', A: active.scores.scoreStability },
+                      { subject: '上车', A: active.scores.scoreHouse },
+                    ]}>
                       <PolarGrid stroke="#334155" />
                       <PolarAngleAxis dataKey="subject" tick={{ fill: '#94a3b8', fontSize: 10 }} />
                       <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} axisLine={false}/>
                       <Radar name="Offer" dataKey="A" stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.4} />
+                      <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '8px' }} itemStyle={{ color: '#e2e8f0' }}/>
                     </RadarChart>
                  </ResponsiveContainer>
               </div>
-              <div className="bg-white/5 rounded-xl p-4 border border-white/5 flex flex-col justify-center">
-                 <div className="text-xs font-bold text-slate-400 uppercase mb-4">后路推演 (3年后)</div>
-                 <div className="space-y-4">
-                    <div>
-                       <div className="flex justify-between text-xs mb-1">
-                          <span className="text-slate-400">简历含金量</span>
-                          <span className={facts.companyType==='internet'?'text-green-400':'text-slate-200'}>{facts.companyType==='internet'?'High':'Med'}</span>
-                       </div>
-                       <div className="w-full bg-slate-700 h-1.5 rounded-full overflow-hidden">
-                          <div className="bg-green-500 h-full" style={{width: facts.companyType==='internet'?'90%':'60%'}}></div>
-                       </div>
-                    </div>
-                    <div>
-                       <div className="flex justify-between text-xs mb-1">
-                          <span className="text-slate-400">技能通用性</span>
-                          <span className="text-blue-400">{(SKILL_TYPES.find(s=>s.id===facts.skillType).transfer * 100).toFixed(0)}%</span>
-                       </div>
-                       <div className="w-full bg-slate-700 h-1.5 rounded-full overflow-hidden">
-                          <div className="bg-blue-500 h-full" style={{width: `${SKILL_TYPES.find(s=>s.id===facts.skillType).transfer * 100}%`}}></div>
-                       </div>
-                    </div>
+              <div className="bg-white/5 rounded-xl p-5 border border-white/5 flex flex-col justify-center">
+                 <div className="text-xs font-bold text-slate-400 uppercase mb-4">系统简评</div>
+                 <div className="space-y-2 text-sm text-slate-300 leading-relaxed overflow-y-auto max-h-[140px] custom-scrollbar pr-2">
+                    {active.scores.finalScore > 85 ? <span className="text-emerald-400 font-bold">强烈推荐。</span> : active.scores.finalScore > 65 ? <span className="text-blue-400 font-bold">值得考虑。</span> : <span className="text-rose-400 font-bold">存在硬伤。</span>}
+                    {active.bizStatus === 'core_growth' && " 处于核心爆发业务，成长性极佳。"}
+                    {active.year1Discount < 90 && ` 前期薪资较低（首年${active.year1Discount}%），需做好${(3 - stats.yearsToDownPayment).toFixed(1)}年的现金流规划。`}
+                    {active.stockType === 'startup' && active.stockVal > 0 && " 期权变现风险较高，经济分已去水。"}
+                    {active.performance === 'strict' && " 强绩效压力可能导致工作幸福感下降。"}
+                    {active.scores.scoreEcon > 90 && " 经济回报属于顶级水平。"}
                  </div>
               </div>
            </div>
